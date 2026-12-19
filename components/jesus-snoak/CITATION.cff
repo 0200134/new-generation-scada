@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use Jesus-Snoak in your research, please cite this software."
+title: "Jesus-Snoak"
+authors:
+  - name: "0200134"
+repository-code: "https://github.com/0200134/jesus-snoak"
+keywords:
+  - "sandboxed interpreter"
+  - "fault recovery"
+  - "software resilience"

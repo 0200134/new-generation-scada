@@ -1,0 +1,43 @@
+server:
+  port: 9090 # Watchdog's own port; the monitored legacy target is expected on 8080.
+
+spring:
+  application:
+    name: jesus-watchdog-agent
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+jesus:
+  watchdog:
+    # Target process identification (Java 17 ProcessHandle matching)
+    process-command-keyword: java
+    target-process-keywords: [ egov, tomcat ]
+    # Nix flake app respawned after ejection
+    nix-run-target: ".#jesus-server-17"
+    # Manual ejection is disabled unless a token is provided through the environment.
+    manual-control-token: ${JESUS_WATCHDOG_MANUAL_CONTROL_TOKEN:}
+    # Monitored target endpoints
+    health-endpoint: http://localhost:8080/actuator/health
+    probe-host: 127.0.0.1
+    probe-port: 8080
+    # Timeouts
+    probe-timeout: 300ms
+    http-timeout: 1500ms
+    # Ejection thresholds
+    failure-threshold: 3
+    io-failure-threshold: 2
+    heap-critical-threshold: 0.92
+    min-free-disk-space: 500MB
+    # Destructive recovery from scripts is opt-in.
+    python-control-enabled: ${JESUS_PYTHON_CONTROL_ENABLED:false}
+
+snoak:
+  python:
+    web:
+      enabled: true
+      path: /python/run
+      api-key: ${SNOAK_API_KEY:}

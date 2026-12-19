@@ -1,0 +1,6 @@
+[submodule "components/flying-penguin"]
+	path = components/flying-penguin
+	url = https://github.com/0200134/flying-penguin.git
+[submodule "components/quartz-crab-runtimes"]
+	path = components/quartz-crab-runtimes
+	url = https://github.com/0200134/quartz-crab-runtimes.git

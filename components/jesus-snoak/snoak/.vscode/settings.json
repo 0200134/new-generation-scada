@@ -1,0 +1,4 @@
+{
+    "sarif-viewer.connectToGithubCodeScanning": "on",
+    "java.compile.nullAnalysis.mode": "automatic"
+}
