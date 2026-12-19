@@ -1,0 +1,21 @@
+[Unit]
+Description=J.E.S.U.S Watchdog
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=jesus-watchdog
+Group=jesus-watchdog
+WorkingDirectory=/opt/jesus-watchdog
+EnvironmentFile=/etc/jesus-watchdog/jesus-watchdog.env
+ExecStart=/usr/bin/java -XX:MaxRAMPercentage=75 -jar /opt/jesus-watchdog/jesus-watchdog-agent.jar
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+SuccessExitStatus=143
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
