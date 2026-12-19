@@ -13,6 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.ref }}
           submodules: recursive
       - uses: actions/setup-java@v4
         with:
