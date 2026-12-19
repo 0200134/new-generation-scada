@@ -6,3 +6,6 @@ publish = false
 
 [dependencies]
 flying-penguin-policy = { path = "../../components/flying-penguin/rust" }
+
+[profile.release]
+strip = "symbols"
