@@ -27,7 +27,11 @@ final class PolicyClient {
             if (process.exitValue() != 0) {
                 throw new IOException("Rust policy process failed: " + process.exitValue());
             }
-            String result = new String(process.getInputStream().readNBytes(32), StandardCharsets.US_ASCII);
+            byte[] bytes;
+            try (var input = process.getInputStream()) {
+                bytes = input.readNBytes(32);
+            }
+            String result = new String(bytes, StandardCharsets.US_ASCII);
             return switch (result) {
                 case "PERMIT\n" -> true;
                 case "REJECT\n", "QUARANTINE\n" -> false;
@@ -36,6 +40,13 @@ final class PolicyClient {
         } finally {
             if (process.isAlive()) {
                 process.destroyForcibly();
+                process.waitFor();
+            }
+            try {
+                process.getInputStream().close();
+                process.getOutputStream().close();
+            } catch (IOException ignored) {
+                // Process streams are auxiliary resources; process termination is already guaranteed.
             }
         }
     }

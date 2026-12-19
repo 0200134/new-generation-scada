@@ -57,8 +57,8 @@ final class BodyLimitFilter extends OncePerRequestFilter {
         Counting(ServletInputStream in, long max) { this.in = in; this.max = max; }
 
         private void count(long n) throws IOException {
+            if (n > max - read) throw new BodyTooLargeException();
             read += n;
-            if (read > max) throw new BodyTooLargeException();
         }
 
         @Override public int read() throws IOException {

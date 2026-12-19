@@ -27,6 +27,13 @@ public record NetPolicy(boolean enabled, Set<String> allowedHosts, boolean allow
                         int maxRequests, long maxResponseBytes, long timeoutMillis, int maxChannels, int maxChannelSize,
                         String proxyHost, int proxyPort, Set<String> vpnNetworks) {
     public NetPolicy {
+        if (maxRequests < 0) throw new IllegalArgumentException("maxRequests must not be negative");
+        if (maxResponseBytes < 1 || maxResponseBytes > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("maxResponseBytes must be between 1 and " + Integer.MAX_VALUE);
+        }
+        if (timeoutMillis < 1) throw new IllegalArgumentException("timeoutMillis must be positive");
+        if (maxChannels < 0) throw new IllegalArgumentException("maxChannels must not be negative");
+        if (maxChannelSize < 0) throw new IllegalArgumentException("maxChannelSize must not be negative");
         allowedHosts = Set.copyOf(allowedHosts);
         proxyHost = proxyHost == null ? "" : proxyHost.trim();
         vpnNetworks = Set.copyOf(vpnNetworks);

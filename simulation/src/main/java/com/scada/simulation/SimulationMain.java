@@ -19,12 +19,16 @@ public final class SimulationMain {
         if (policyPath == null || policyPath.isBlank()) {
             throw new IllegalArgumentException("scada.policy.path is required");
         }
+        String auditPath = System.getProperty("scada.audit.path");
+        if (auditPath == null || auditPath.isBlank()) {
+            throw new IllegalArgumentException("scada.audit.path is required");
+        }
         PolicyClient.Context approved = new PolicyClient.Context(true, true, true, true);
         long start = System.nanoTime();
         long totalRecoveryNanos = 0;
         long maxRecoveryNanos = 0;
         long maxSampledHeapBytes = 0;
-        try (Simulation simulation = new Simulation(Path.of(policyPath))) {
+        try (Simulation simulation = new Simulation(Path.of(policyPath), Path.of(auditPath))) {
             for (int i = 0; i < cycles; i++) {
                 int value = i % 101;
                 if (!simulation.runScript("setpoint = " + value, approved)

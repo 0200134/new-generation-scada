@@ -20,9 +20,9 @@ upstream's SHA-1 history as a submodule in this SHA-256 repository.
 This repository is for isolated development and simulation on a physical
 server. It does not provide a production SCADA deployment, live PLC/RTU
 protocols, or hardware control. Do not connect it to operational equipment.
-The simulator runs on a Linux host: it uses the flying-penguin **Rust policy
-library**, not its booted kernel. The freestanding kernel cannot run the Java
-application.
+The established simulator build runs on a Linux host: it uses the
+flying-penguin **Rust policy library**, not its booted kernel. The freestanding
+kernel cannot run the Java application. Windows options are described below.
 
 The simulator connects a Snoak script's setpoint to the Rust authorization
 policy and, if permitted, to a Quartz JNI calculation. The result changes only
@@ -31,13 +31,28 @@ it is not real operator authentication, freshness checking, or independent
 interlock evidence.
 
 The J.E.S.U.S watchdog polls a read-only HTTP health endpoint bound to
-`127.0.0.1` on an ephemeral port. On three failed probes it resets the virtual
-plant to zero; its simulation-specific recovery adapter never scans, kills, or
-restarts operating-system processes. The virtual fault is an in-memory health
+`127.0.0.1` on an ephemeral port. After three failed probes, the recovery
+adapter checks the faulted plant is zeroed, tests policy allow/deny decisions
+and checks a Quartz calculation before restoring it. These checks are not
+system integrity verification. The adapter never scans, kills, or restarts
+operating-system processes. The virtual fault is an in-memory health
 failure, not a process crash. The demo invokes the watchdog's polling method
 synchronously rather than running its scheduled service. No automatic replay
 of the previous setpoint occurs after recovery. Quartz executes trusted fixed
 bytecode in a child JVM; this is not an OS security sandbox.
+
+The simulator requires an explicit local audit file. It records command and
+recovery stages and coarse error categories, not script contents or secrets.
+Records are flushed to the filesystem and retained across simulator restarts;
+an audit write failure faults the virtual plant and blocks further operations
+until restart. A started or approved operation without a final record has an
+unknown outcome. Only one cooperating simulator may hold the file lock; an
+incomplete line, invalid sequence or unresolved operation prevents startup.
+An operator must inspect and preserve the log before using a new audit file.
+If a flush fails after writing a complete line, the line alone cannot establish
+whether the operation succeeded. This local file is not tamper-proof, does not
+provide independent archival or guaranteed power-loss durability, and is not a
+production audit system. Protect, monitor and back it up separately.
 
 ## Security design direction
 
@@ -69,6 +84,39 @@ Clone this repository and initialize its submodules:
 git submodule update --init --recursive
 ```
 
+### Windows
+
+**WSL2:** Use a Linux distribution inside WSL2, initialize the submodules there,
+and follow the Linux commands below. Install the Linux prerequisites listed
+above, including the Rust `x86_64-unknown-none` target. Keep the checkout and
+audit file on the WSL filesystem; do not point at live control equipment.
+
+**Native Windows (experimental, not yet validated):** In an x86-64 MSYS2
+MinGW shell, use a Windows JDK 21, Maven, Rust's GNU toolchain, GCC with Ada
+support, GPRbuild, GNU make, Python and QEMU. Set `JAVA_HOME` to the Windows
+JDK. The JNI and Ada compilers must target the same Windows architecture and
+runtime. Initialize submodules, then run:
+
+```sh
+bash scripts/windows-msys2.sh test
+SIMULATION_AUDIT_PATH="$HOME/scada-audit.log" bash scripts/windows-msys2.sh run
+```
+
+For the kernel, install an x86-64 ELF GCC **with Ada support**, its matching
+ELF linker, Rust's `x86_64-unknown-none` target, GRUB i386-pc tools and
+xorriso, all usable from the same shell. Use a separate Windows checkout or
+clean build outputs when switching host toolchains:
+
+```sh
+ELF_CC=x86_64-elf-gcc ELF_LD=x86_64-elf-ld bash scripts/windows-msys2.sh kernel
+```
+
+The Windows entry points and their toolchain availability have not been tested
+on a Windows host. The Windows CI job is configured to cover only the Rust
+policy and Snoak Java tests, not the Ada/JNI bridge, simulator or kernel. A
+native end-to-end Windows run is required before treating those paths as
+supported.
+
 Run all component tests:
 
 ```sh
@@ -87,14 +135,14 @@ Run the combined virtual plant tests or run the simulation:
 
 ```sh
 make test-simulation
-make run-simulation
+make run-simulation SIMULATION_AUDIT_PATH=/path/to/simulation-audit.log
 ```
 
 The simulation runs one command/fault/recovery cycle by default. To run a
 bounded repeated-cycle exercise, use for example:
 
 ```sh
-make run-simulation SIMULATION_CYCLES=100
+make run-simulation SIMULATION_CYCLES=100 SIMULATION_AUDIT_PATH=/path/to/simulation-audit.log
 ```
 
 The exercise reports elapsed time, average and maximum simulated recovery

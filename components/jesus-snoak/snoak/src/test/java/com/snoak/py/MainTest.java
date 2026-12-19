@@ -2,9 +2,11 @@ package com.snoak.py;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -52,5 +54,18 @@ class MainTest {
         System.setOut(new PrintStream(out, true, StandardCharsets.UTF_8));
         assertEquals(0, Main.run(new String[0]));
         assertEquals("2\n", out.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void rejectsOversizedStdinBeforeParsing() throws Exception {
+        System.setIn(new ByteArrayInputStream("x".repeat(Main.MAX_SOURCE_CHARS * 4 + 1).getBytes(StandardCharsets.UTF_8)));
+        assertThrows(IOException.class, () -> Main.run(new String[0]));
+    }
+
+    @Test
+    void rejectsOversizedFileArgument(@TempDir Path dir) throws Exception {
+        Path script = dir.resolve("oversized.snk");
+        Files.writeString(script, "x".repeat(Main.MAX_SOURCE_CHARS + 1));
+        assertThrows(IOException.class, () -> Main.run(new String[] {script.toString()}));
     }
 }

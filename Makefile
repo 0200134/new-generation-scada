@@ -42,8 +42,10 @@ test-simulation: build-simulation
 	mvn -pl simulation -am -Dtest=SimulationTest -Dsurefire.failIfNoSpecifiedTests=false test
 
 run-simulation: build-simulation
+	@test -n "$(SIMULATION_AUDIT_PATH)" || { echo "SIMULATION_AUDIT_PATH is required" >&2; exit 1; }
 	mvn -pl simulation -am -DskipTests package
 	java -Djava.library.path="$(QUARTZ_LIB)" \
 		-Dscada.policy.path="$(abspath simulation/policy/target/debug/scada-policy)" \
+		-Dscada.audit.path="$(SIMULATION_AUDIT_PATH)" \
 		-cp "simulation/target/classes:simulation/target/dependency/*" \
 		com.scada.simulation.SimulationMain $(SIMULATION_CYCLES)

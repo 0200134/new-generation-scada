@@ -55,7 +55,8 @@ public final class QuartzEngine {
     private static byte[] runWorker(String mode, byte[] input, int expectedOutputBytes) {
         Process process;
         try {
-            String javaExecutable = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+            String executable = System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java";
+            String javaExecutable = Path.of(System.getProperty("java.home"), "bin", executable).toString();
             process = new ProcessBuilder(javaExecutable,
                     "--enable-native-access=ALL-UNNAMED",
                     "-Djava.library.path=" + System.getProperty("java.library.path", ""),

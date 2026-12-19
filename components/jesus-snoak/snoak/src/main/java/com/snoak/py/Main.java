@@ -12,6 +12,8 @@ import java.util.Map;
  * error (message printed to stderr).
  */
 public final class Main {
+    static final int MAX_SOURCE_CHARS = 100_000;
+
     private Main() {}
 
     public static void main(String[] args) throws IOException {
@@ -21,9 +23,24 @@ public final class Main {
     /** Testable core: returns the process exit code instead of calling {@link System#exit}. */
     static int run(String[] args) throws IOException {
         // Both inputs are UTF-8 regardless of the platform's default charset (Files.readString is UTF-8 too).
-        String source = args.length > 0
-                ? Files.readString(Path.of(args[0]))
-                : new String(System.in.readAllBytes(), StandardCharsets.UTF_8);
+        String source;
+        if (args.length > 0) {
+            Path path = Path.of(args[0]);
+            long size = Files.size(path);
+            if (size > MAX_SOURCE_CHARS * 4L) {
+                throw new IOException("source file exceeds " + MAX_SOURCE_CHARS + " characters");
+            }
+            source = Files.readString(path);
+        } else {
+            byte[] data = System.in.readNBytes(MAX_SOURCE_CHARS * 4 + 1);
+            if (data.length > MAX_SOURCE_CHARS * 4 || System.in.read() != -1) {
+                throw new IOException("stdin source exceeds " + MAX_SOURCE_CHARS + " characters");
+            }
+            source = new String(data, StandardCharsets.UTF_8);
+        }
+        if (source.length() > MAX_SOURCE_CHARS) {
+            throw new IOException("source exceeds " + MAX_SOURCE_CHARS + " characters");
+        }
         PythonEngine engine = new PythonEngine(Limits.defaults());
         PythonEngine.Outcome o = engine.runSafe(source, Map.of());
         System.out.print(o.output());

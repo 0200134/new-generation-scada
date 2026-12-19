@@ -56,4 +56,13 @@
       </plugin>
     </plugins>
   </build>
+  <profiles>
+    <profile>
+      <id>windows-policy-executable</id>
+      <activation><os><family>Windows</family></os></activation>
+      <properties>
+        <scada.policy.path>${project.basedir}/policy/target/debug/scada-policy.exe</scada.policy.path>
+      </properties>
+    </profile>
+  </profiles>
 </project>
