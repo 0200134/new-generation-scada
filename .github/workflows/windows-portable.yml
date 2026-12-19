@@ -1,0 +1,26 @@
+name: Windows portable components
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  portable-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test Rust policy
+        run: cargo test --manifest-path simulation/policy/Cargo.toml
+      - name: Test Snoak Java
+        run: mvn -B -f components/jesus-snoak/pom.xml -pl snoak test

@@ -71,7 +71,7 @@ public final class ResilientPythonExecutor {
                         CircuitBreaker.decorateSupplier(breaker, () -> engine.run(source, variables)))).get();
     }
 
-    /** Never throws: script errors, saturation and an open circuit are all reported as a failed Outcome. */
+    /** Reports script errors, saturation and an open circuit as a failed Outcome; fatal JVM errors propagate. */
     public PythonEngine.Outcome runSafe(String source, Map<String, ?> variables) {
         try {
             PythonEngine.Result r = run(source, variables);

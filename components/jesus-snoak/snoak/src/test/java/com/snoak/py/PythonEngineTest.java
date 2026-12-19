@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import java.util.ArrayList;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -13,6 +14,33 @@ class PythonEngineTest {
     private final PythonEngine engine = new PythonEngine(Limits.defaults().withMaxMillis(2000));
 
     private String out(String src) { return engine.run(src).output(); }
+
+    @Test
+    void rejectsUnsafeHostValuesAndInvalidLimits() {
+        assertThrows(PyException.class, () -> engine.run(null));
+        ArrayList<Object> cyclic = new ArrayList<>();
+        cyclic.add(cyclic);
+        assertThrows(PyException.class, () -> engine.run("x = 1", Map.of("cyclic", cyclic)));
+        ArrayList<Object> shared = new ArrayList<>(java.util.List.of(7L));
+        assertEquals("14\n", engine.run("print(values[0][0] + values[1][0])",
+                Map.of("values", java.util.List.of(shared, shared))).output());
+        assertThrows(IllegalArgumentException.class, () -> new Limits(0, 1, 1, 1, 1));
+        assertThrows(IllegalArgumentException.class, () -> new Limits(1, 1, 1, 1, 0));
+    }
+
+    @Test
+    void hostVariablesShareAnAggregateSizeBudget() {
+        PythonEngine small = new PythonEngine(Limits.defaults().withMaxCollectionSize(8));
+        assertEquals("LimitError", small.runSafe("pass", Map.of("a", "1234", "b", "5678")).errorKind());
+    }
+
+    @Test
+    void safeExecutionDoesNotSwallowFatalErrors() {
+        PythonEngine fatal = new PythonEngine().register("fatal", args -> {
+            throw new AssertionError("fatal host failure");
+        });
+        assertThrows(AssertionError.class, () -> fatal.runSafe("fatal()", Map.of()));
+    }
 
     @Test
     void mathBuiltins() {

@@ -8,6 +8,8 @@ import java.util.function.Function;
 /**
  * Embeddable entry point. Thread-safe: every {@link #run} call uses an isolated interpreter.
  * Scripts run on a dedicated large-stack thread so deep recursion maps to a Python RecursionError.
+ * A timed-out execution interrupts that thread, but Java cannot forcibly stop a non-cooperative host callback;
+ * registered callbacks must use bounded, interruptible operations.
  */
 public final class PythonEngine {
     private static final long STACK_BYTES = 128L * 1024 * 1024;
@@ -27,7 +29,10 @@ public final class PythonEngine {
         return this;
     }
 
-    /** Exposes a host (Java) function to scripts, e.g. to call a Spring bean. */
+    /**
+     * Exposes a host (Java) function to scripts, e.g. to call a Spring bean. Callbacks must use bounded,
+     * interruptible operations because execution timeouts cannot forcibly stop a callback that ignores interruption.
+     */
     public PythonEngine register(String name, Function<Object[], Object> fn) {
         hostFunctions.put(name, fn);
         return this;
@@ -42,7 +47,7 @@ public final class PythonEngine {
         AtomicReference<Object> outcome = new AtomicReference<>();
         Thread t = new Thread(null, () -> {
             try { outcome.set(Verifier.verify(source, bound, limits.withMaxMillis(millis))); }
-            catch (Throwable e) { outcome.set(e); }
+            catch (RuntimeException | Error e) { outcome.set(e); }
         }, "pyverify", STACK_BYTES);
         t.setDaemon(true);
         t.start();
@@ -58,8 +63,12 @@ public final class PythonEngine {
             throw new PyException("LimitError", "verification time limit exceeded");
         }
         Object r = outcome.get();
+        if (r instanceof Error error) throw error;
         if (r instanceof PyException pe) throw pe;
-        if (r instanceof Throwable th) throw PyException.internal(th);
+        if (r instanceof RuntimeException failure) throw PyException.internal(failure);
+        if (!(r instanceof java.util.List<?>)) {
+            throw new IllegalStateException("verification worker returned no result");
+        }
         @SuppressWarnings("unchecked") java.util.List<Verifier.Verification> l = (java.util.List<Verifier.Verification>) r;
         return l;
     }
@@ -86,10 +95,10 @@ public final class PythonEngine {
         return run(source, variables, new StringBuilder());
     }
 
-    /** Outcome of {@link #runSafe}: never throws; partial output is kept when the script fails. */
+    /** Outcome of {@link #runSafe}; partial output is kept for nonfatal script failures. */
     public record Outcome(boolean ok, String output, Map<String, Object> globals, String errorKind, String errorMessage, int line) {}
 
-    /** Like {@link #run} but converts every failure (script, limit or unexpected) into an {@link Outcome}. */
+    /** Converts script, limit and unexpected runtime failures into an {@link Outcome}; fatal JVM errors propagate. */
     public Outcome runSafe(String source, Map<String, ?> variables) {
         StringBuilder out = new StringBuilder();
         try {
@@ -97,18 +106,32 @@ public final class PythonEngine {
             return new Outcome(true, r.output(), r.globals(), null, null, 0);
         } catch (PyException e) {
             return new Outcome(false, out.toString(), Map.of(), e.kind(), e.getMessage(), e.line());
-        } catch (RuntimeException | Error e) {
+        } catch (RuntimeException e) {
             return new Outcome(false, out.toString(), Map.of(), "InternalError", "internal error", 0);
         }
     }
 
     private Result run(String source, Map<String, ?> variables, StringBuilder out) {
+        if (source == null) throw new PyException("TypeError", "script source must not be null");
+        if (source.length() > limits.maxCollectionSize()) {
+            throw new PyException("LimitError", "source exceeds collection size limit");
+        }
+        final Map<String, ?> hostVariables = variables == null ? Map.of() : variables;
         AtomicReference<Object> outcome = new AtomicReference<>();
         Thread t = new Thread(null, () -> {
             Net.Namespace ns = null;
             try {
                 Map<String, Object> host = new LinkedHashMap<>();
-                variables.forEach((k, v) -> host.put(k, normalize(v)));
+                long[] hostValueCount = {0};
+                if (hostVariables.size() > limits.maxCollectionSize()) {
+                    throw new PyException("LimitError", "too many host variables");
+                }
+                hostVariables.forEach((k, v) -> {
+                    if (k == null) throw new PyException("TypeError", "variable names must not be null");
+                    if (k.length() > limits.maxCollectionSize()) throw new PyException("LimitError", "host variable name too large");
+                    host.put(k, normalize(v, 0, limits.maxCollectionSize(), new java.util.IdentityHashMap<>(),
+                            hostValueCount));
+                });
                 hostFunctions.forEach((k, f) -> host.put(k, (Interpreter.Builtin) args -> callHost(k, f, args)));
                 Interpreter in = new Interpreter(limits, out, host);
                 if (net.enabled()) {
@@ -120,7 +143,7 @@ public final class PythonEngine {
             } catch (OutOfMemoryError e) {
                 // Guest-driven allocation blow-up is a resource limit, not a host fault, so it must not trip the circuit breaker.
                 outcome.set(new PyException("LimitError", "memory limit exceeded"));
-            } catch (Throwable e) {
+            } catch (RuntimeException | Error e) {
                 outcome.set(e);
             } finally {
                 if (ns != null) ns.close();
@@ -140,8 +163,10 @@ public final class PythonEngine {
             throw new PyException("LimitError", "time limit exceeded");
         }
         Object r = outcome.get();
+        if (r instanceof Error error) throw error;
         if (r instanceof PyException pe) throw pe;
-        if (r instanceof Throwable th) throw PyException.internal(th);
+        if (r instanceof RuntimeException failure) throw PyException.internal(failure);
+        if (!(r instanceof Map<?, ?>)) throw new IllegalStateException("script worker returned no result");
         @SuppressWarnings("unchecked") Map<String, Object> g = (Map<String, Object>) r;
         return new Result(out.toString(), g);
     }
@@ -163,20 +188,43 @@ public final class PythonEngine {
     }
 
     // Maps Java values (e.g. from JSON) onto the interpreter's value model.
-    private static Object normalize(Object v) {
-        if (v == null || v instanceof String || v instanceof Boolean || v instanceof Long || v instanceof Double) return v;
+    private static Object normalize(Object v, int depth, long limit,
+                                     java.util.IdentityHashMap<Object, Boolean> seen, long[] count) {
+        countHostValue(count, 1, limit);
+        if (v instanceof String s) {
+            countHostValue(count, s.length(), limit);
+            return s;
+        }
+        if (v == null || v instanceof Boolean || v instanceof Long || v instanceof Double) return v;
         if (v instanceof Integer || v instanceof Short || v instanceof Byte) return ((Number) v).longValue();
         if (v instanceof Float || v instanceof java.math.BigDecimal) return ((Number) v).doubleValue();
+        if (depth > 100) throw new PyException("LimitError", "host variable nesting too deep");
         if (v instanceof java.util.Collection<?> c) {
-            java.util.List<Object> l = new java.util.ArrayList<>();
-            c.forEach(x -> l.add(normalize(x)));
-            return l;
+            if (seen.put(c, Boolean.TRUE) != null) throw new PyException("LimitError", "cyclic host variable");
+            try {
+                java.util.List<Object> l = new java.util.ArrayList<>();
+                c.forEach(x -> l.add(normalize(x, depth + 1, limit, seen, count)));
+                return l;
+            } finally {
+                seen.remove(c);
+            }
         }
         if (v instanceof Map<?, ?> m) {
-            Map<Object, Object> r = new LinkedHashMap<>();
-            m.forEach((k, x) -> r.put(normalize(k), normalize(x)));
-            return r;
+            if (seen.put(m, Boolean.TRUE) != null) throw new PyException("LimitError", "cyclic host variable");
+            try {
+                Map<Object, Object> r = new LinkedHashMap<>();
+                m.forEach((k, x) -> r.put(normalize(k, depth + 1, limit, seen, count),
+                        normalize(x, depth + 1, limit, seen, count)));
+                return r;
+            } finally {
+                seen.remove(m);
+            }
         }
         throw new PyException("TypeError", "unsupported variable type " + v.getClass().getSimpleName());
+    }
+
+    private static void countHostValue(long[] count, long amount, long limit) {
+        if (amount > limit - count[0]) throw new PyException("LimitError", "host variable too large");
+        count[0] += amount;
     }
 }

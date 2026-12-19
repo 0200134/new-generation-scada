@@ -4,11 +4,13 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 final class VirtualPlant implements AutoCloseable {
     record Snapshot(boolean healthy, int setpoint, int output, int recoveries) {}
 
     private final HttpServer server;
+    private final AtomicBoolean closed = new AtomicBoolean();
     private boolean healthy = true;
     private int setpoint;
     private int output;
@@ -49,6 +51,9 @@ final class VirtualPlant implements AutoCloseable {
     }
 
     synchronized void recover() {
+        if (healthy || setpoint != 0 || output != 0) {
+            throw new IllegalStateException("virtual plant is not in the expected fault state");
+        }
         setpoint = 0;
         output = 0;
         recoveries++;
@@ -57,6 +62,8 @@ final class VirtualPlant implements AutoCloseable {
 
     @Override
     public void close() {
-        server.stop(0);
+        if (closed.compareAndSet(false, true)) {
+            server.stop(0);
+        }
     }
 }
