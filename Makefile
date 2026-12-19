@@ -3,7 +3,10 @@ FLYING_PENGUIN := components/flying-penguin
 QUARTZ := components/quartz-crab-runtimes
 QUARTZ_LIB := $(abspath $(QUARTZ)/lib)
 
-.PHONY: all init test test-java test-quartz test-flying-penguin test-native-quartz
+.PHONY: all init test test-java test-quartz test-flying-penguin test-native-quartz \
+	build-simulation test-simulation run-simulation
+
+SIMULATION_CYCLES ?= 1
 
 all: test
 
@@ -14,6 +17,7 @@ test: init
 	$(MAKE) test-java
 	$(MAKE) test-quartz
 	$(MAKE) test-flying-penguin
+	$(MAKE) test-simulation
 
 test-java:
 	mvn -f $(JESUS_SNOAK)/pom.xml test
@@ -28,3 +32,18 @@ test-native-quartz:
 	$(MAKE) -C $(QUARTZ) jni
 	cd $(JESUS_SNOAK) && mvn -pl snoak -Dquartz.native.tests=true \
 		-DargLine="-Djava.library.path=$(QUARTZ_LIB)" test
+
+build-simulation:
+	cargo build --manifest-path simulation/policy/Cargo.toml
+	$(MAKE) -C $(QUARTZ) jni
+
+test-simulation: build-simulation
+	cargo test --manifest-path simulation/policy/Cargo.toml
+	mvn -pl simulation -am -Dtest=SimulationTest -Dsurefire.failIfNoSpecifiedTests=false test
+
+run-simulation: build-simulation
+	mvn -pl simulation -am -DskipTests package
+	java -Djava.library.path="$(QUARTZ_LIB)" \
+		-Dscada.policy.path="$(abspath simulation/policy/target/debug/scada-policy)" \
+		-cp "simulation/target/classes:simulation/target/dependency/*" \
+		com.scada.simulation.SimulationMain $(SIMULATION_CYCLES)

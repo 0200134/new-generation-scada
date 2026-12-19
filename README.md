@@ -20,8 +20,40 @@ upstream's SHA-1 history as a submodule in this SHA-256 repository.
 This repository is for isolated development and simulation on a physical
 server. It does not provide a production SCADA deployment, live PLC/RTU
 protocols, or hardware control. Do not connect it to operational equipment.
-The kernel prototype and Java watchdog are separate components; the root
-build coordinates them but does not make them a single running service.
+The simulator runs on a Linux host: it uses the flying-penguin **Rust policy
+library**, not its booted kernel. The freestanding kernel cannot run the Java
+application.
+
+The simulator connects a Snoak script's setpoint to the Rust authorization
+policy and, if permitted, to a Quartz JNI calculation. The result changes only
+an in-memory virtual plant. The policy context uses simulated boolean inputs;
+it is not real operator authentication, freshness checking, or independent
+interlock evidence.
+
+The J.E.S.U.S watchdog polls a read-only HTTP health endpoint bound to
+`127.0.0.1` on an ephemeral port. On three failed probes it resets the virtual
+plant to zero; its simulation-specific recovery adapter never scans, kills, or
+restarts operating-system processes. The virtual fault is an in-memory health
+failure, not a process crash. The demo invokes the watchdog's polling method
+synchronously rather than running its scheduled service. No automatic replay
+of the previous setpoint occurs after recovery. Quartz executes trusted fixed
+bytecode in a child JVM; this is not an OS security sandbox.
+
+## Security design direction
+
+The long-term goal is an offline-capable control environment with separate
+internet monitoring, authenticated access, an industrial DMZ, a control
+network, and independent physical safety systems. An internet-facing
+compromise must not grant control-network access. Outbound-only telemetry
+requires an independently enforced and verified boundary; a software
+convention alone is not evidence of one.
+
+Loss of internet or external authentication must not silently authorize
+control actions. Recovery should verify system integrity before restoring
+service, and emergency-stop and protective functions must remain independent
+of this software and its networks. These are design goals, **not implemented
+security guarantees**: the current simulator does not model these network
+zones, authentication, ransomware containment, or physical safety systems.
 
 ## Requirements
 
@@ -51,6 +83,22 @@ library and run Jesus-Snoak's optional JNI integration tests:
 make test-native-quartz
 ```
 
-The optional JNI path executes the bounded Quartz prototype in a child JVM; it
-is not an OS security sandbox. See each component's README for its detailed
-limitations and build instructions.
+Run the combined virtual plant tests or run the simulation:
+
+```sh
+make test-simulation
+make run-simulation
+```
+
+The simulation runs one command/fault/recovery cycle by default. To run a
+bounded repeated-cycle exercise, use for example:
+
+```sh
+make run-simulation SIMULATION_CYCLES=100
+```
+
+The exercise reports elapsed time, average and maximum simulated recovery
+latency, and sampled JVM heap use. It stops on the first failure. It is not
+proof of long-duration stability: a separate soak test should also observe
+CPU, memory outside the JVM heap, process counts, and sustained failures.
+See each component's README for its detailed limitations.
