@@ -164,4 +164,19 @@ class SimulationTest {
         IOException error = assertThrows(IOException.class, () -> new AuditLog(log));
         assertTrue(error.getMessage().contains("unresolved"));
     }
+
+    @Test
+    void modifiedAuditLogFaultsVirtualPlantAndBlocksRecovery() throws Exception {
+        Path log = tempDir.resolve("audit.log");
+        try (Simulation simulation = new Simulation(policyPath(), log)) {
+            assertTrue(simulation.runScript("setpoint = 12", APPROVED));
+            byte[] bytes = Files.readAllBytes(log);
+            bytes[0] = bytes[0] == '1' ? (byte) '2' : (byte) '1';
+            Files.write(log, bytes);
+            assertThrows(IOException.class, simulation::poll);
+            assertEquals(new VirtualPlant.Snapshot(false, 0, 0, 0), simulation.snapshot());
+            assertThrows(IOException.class, () -> simulation.runScript("setpoint = 13", APPROVED));
+            assertThrows(IOException.class, simulation::poll);
+        }
+    }
 }

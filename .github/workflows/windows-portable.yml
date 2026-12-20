@@ -11,9 +11,28 @@ jobs:
   portable-tests:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Download source archives
+        shell: pwsh
+        env:
+          SOURCE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          Invoke-WebRequest `
+            "https://codeload.github.com/0200134/new-generation-scada/tar.gz/$env:SOURCE_REF" `
+            -OutFile source.tar.gz
+          tar -xzf source.tar.gz --strip-components=1
+          New-Item -ItemType Directory -Force components/flying-penguin | Out-Null
+          Invoke-WebRequest `
+            "https://codeload.github.com/0200134/flying-penguin/tar.gz/69634354f068b281aca8f4b800524c603de6c55377d348ac5629edc8a009567a" `
+            -OutFile flying-penguin.tar.gz
+          tar -xzf flying-penguin.tar.gz --strip-components=1 `
+            -C components/flying-penguin
+          New-Item -ItemType Directory -Force components/quartz-crab-runtimes | Out-Null
+          Invoke-WebRequest `
+            "https://codeload.github.com/0200134/quartz-crab-runtimes/tar.gz/3fe7966aa1832a995d2735eb0698fd2705d6e4e7006c0247c46dd7f0ede2dc7b" `
+            -OutFile quartz-crab-runtimes.tar.gz
+          tar -xzf quartz-crab-runtimes.tar.gz --strip-components=1 `
+            -C components/quartz-crab-runtimes
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

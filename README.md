@@ -48,11 +48,37 @@ an audit write failure faults the virtual plant and blocks further operations
 until restart. A started or approved operation without a final record has an
 unknown outcome. Only one cooperating simulator may hold the file lock; an
 incomplete line, invalid sequence or unresolved operation prevents startup.
+While running, the simulator also checks the log's SHA-256 digest, size, file
+identity where supported, and POSIX permissions where supported before each
+record and watchdog poll. A detected change faults only the virtual plant and
+blocks commands and recovery. Each check reads the entire log, so its cost
+grows with the file. Changes between checks that are subsequently restored,
+or races with a write, may not be detected.
 An operator must inspect and preserve the log before using a new audit file.
 If a flush fails after writing a complete line, the line alone cannot establish
 whether the operation succeeded. This local file is not tamper-proof, does not
 provide independent archival or guaranteed power-loss durability, and is not a
-production audit system. Protect, monitor and back it up separately.
+production audit system. Its digest is held only in process memory, so a valid
+log modified while the simulator is stopped cannot be authenticated on restart.
+Protect, monitor and back it up separately.
+
+Optional simulation-only defenses:
+
+- Set `SCADA_POLICY_REFUSE_TRACED=1` to make the Rust policy process reject
+  execution when Linux `/proc/self/status` reports a tracer. An unavailable or
+  malformed status is an error. This is disabled by default, is not supported
+  on other platforms, and can interfere with legitimate debugging and
+  monitoring. It is not a security boundary or proof of integrity.
+- Build `cargo build --release --manifest-path simulation/policy/Cargo.toml` to
+  strip release symbols from the policy executable. The regular simulation
+  targets use the debug build; stripping does not encrypt strings or prevent
+  reverse engineering.
+- Set `JAVA_TOOL_OPTIONS=-Dscada.simulation.decoy=true` when running the
+  simulation to enable `/.well-known/scada-decoy` on its existing loopback-only
+  health server. It logs accesses and returns 404 after 250 ms, with at most
+  four delayed requests; excess requests receive 429. It does not expose a
+  fake vulnerability, change the plant, or integrate with Snoak's REST IDS.
+  Leave it disabled except for controlled experiments.
 
 ## Security design direction
 

@@ -125,6 +125,13 @@ final class Simulation implements AutoCloseable {
 
     synchronized void poll() throws IOException, InterruptedException {
         if (auditFailed) throw new IOException("audit log is unavailable");
+        try {
+            audit.verifyUnchanged();
+        } catch (IOException | RuntimeException | Error e) {
+            auditFailed = true;
+            plant.fault();
+            throw e;
+        }
         watchdog.monitorAndHeal();
         Throwable failure = recovery.takeFailure();
         if (failure instanceof IOException e) throw e;
